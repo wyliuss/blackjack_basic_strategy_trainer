@@ -36,52 +36,65 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px 30px;
+  padding: 8px 20px;
   background: linear-gradient(180deg, rgba(0,0,0,.45), rgba(0,0,0,.15));
   border-bottom: 1px solid rgba(232,196,106,.18);
 }
 
-.brand { display: flex; align-items: center; gap: 14px; }
+.brand { display: flex; align-items: center; gap: 10px; }
 
 .brand-icon {
-  font-size: 36px;
+  font-size: 24px;
   color: var(--gold);
   filter: drop-shadow(0 0 12px rgba(232,196,106,.45));
 }
 
-.brand h1 { font-size: 26px; font-weight: 800; letter-spacing: .5px; }
+.brand h1 { font-size: 18px; font-weight: 800; letter-spacing: .5px; }
 
 .brand-sub {
-  font-size: 14px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--text-dim);
-  letter-spacing: 2.5px;
+  letter-spacing: 2px;
   text-transform: uppercase;
-  margin-left: 10px;
+  margin-left: 8px;
 }
 
-.topbar-right { display: flex; gap: 14px; align-items: center; }
+.topbar-right { display: flex; gap: 10px; align-items: center; }
 
 .stat {
   background: var(--panel);
   border: 1px solid rgba(255,255,255,.07);
-  border-radius: 12px;
-  padding: 8px 20px;
+  border-radius: 10px;
+  padding: 5px 14px;
   text-align: center;
-  min-width: 130px;
+  min-width: 96px;
 }
+
+.stat-click {
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color .15s, transform .12s;
+}
+
+.stat-click:hover {
+  border-color: rgba(232,196,106,.5);
+  transform: translateY(-1px);
+}
+
+.stat-click:active { transform: translateY(0); }
 
 .stat-label {
   display: block;
-  font-size: 12px;
-  letter-spacing: 1.5px;
+  font-size: 10px;
+  letter-spacing: 1.2px;
   text-transform: uppercase;
   color: var(--text-dim);
 }
 
 .stat-value {
   font-family: "JetBrains Mono", monospace;
-  font-size: 24px;
+  font-size: 18px;
   font-weight: 800;
   color: var(--gold-bright);
 }
@@ -89,16 +102,16 @@ body {
 .btn-settings {
   background: var(--panel);
   border: 1px solid rgba(255,255,255,.1);
-  border-radius: 12px;
+  border-radius: 10px;
   color: var(--text);
-  font-size: 26px;
-  width: 56px;
-  height: 56px;
+  font-size: 19px;
+  width: 42px;
+  height: 42px;
   cursor: pointer;
   transition: transform .15s, color .15s;
 }
 
-.btn-settings:hover { color: var(--gold-bright); transform: rotate(30deg); }
+.btn-settings:hover { color: var(--gold-bright); transform: translateY(-1px); }
 
 /* ============ Table ============ */
 .table-wrap {
@@ -214,6 +227,41 @@ body {
 .message.win  { color: var(--gold-bright); }
 .message.lose { color: #ff8a8a; }
 .message.push { color: #a8c4ff; }
+
+/* Basic strategy feedback */
+.strategy-feedback {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 18px;
+  font-weight: 700;
+  padding: 8px 22px;
+  border-radius: 999px;
+  animation: feedback-pop .3s cubic-bezier(.3,1.6,.5,1) both;
+}
+
+.strategy-feedback.good {
+  background: rgba(62,207,122,.16);
+  border: 1px solid rgba(62,207,122,.55);
+  color: #7fe8a8;
+}
+
+.strategy-feedback.bad {
+  background: rgba(214,69,69,.18);
+  border: 1px solid rgba(214,69,69,.6);
+  color: #ff9a9a;
+}
+
+.strategy-feedback .fb-book {
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+@keyframes feedback-pop {
+  from { transform: scale(.8); opacity: 0; }
+  to   { transform: scale(1); opacity: 1; }
+}
 
 /* ============ Cards ============ */
 .cards {
@@ -349,6 +397,27 @@ body {
 .hand-result.lose { color: #ff8a8a; }
 .hand-result.push { color: #a8c4ff; }
 
+/* Live win probabilities */
+.hand-odds {
+  display: flex;
+  gap: 8px;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.hand-odds span {
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: rgba(0,0,0,.45);
+  border: 1px solid rgba(255,255,255,.12);
+  transition: color .2s;
+}
+
+.hand-odds .o-you    { color: #7fe8a8; }
+.hand-odds .o-tie    { color: #b9c4ce; }
+.hand-odds .o-dealer { color: #ff9a9a; }
+
 /* ============ Controls ============ */
 .controls {
   display: flex;
@@ -461,6 +530,134 @@ body {
 .btn-double    { background: linear-gradient(160deg, #4a7fd6, #2a4fa0); color: #fff; }
 .btn-split     { background: linear-gradient(160deg, #8a5cd6, #5a34a0); color: #fff; }
 .btn-surrender { background: linear-gradient(160deg, #6b7686, #454d59); color: #fff; }
+
+/* ============ Strategy chart (fullscreen) ============ */
+.chart-drawer {
+  position: fixed;
+  inset: 0;
+  background: rgba(9, 13, 18, .93);
+  backdrop-filter: blur(8px);
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity .22s ease, visibility .22s;
+}
+
+.chart-drawer.open { opacity: 1; visibility: visible; }
+
+.chart-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 18px 30px 6px;
+  flex-shrink: 0;
+}
+
+.chart-header h2 { font-size: 24px; font-weight: 800; }
+
+.chart-header .btn-clear { font-size: 24px; }
+
+.chart-content {
+  overflow-y: auto;
+  width: 100%;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 4px 30px 40px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr));
+  gap: 6px 56px;
+  align-content: start;
+}
+
+.chart-section-title {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 2.5px;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  margin: 18px 0 8px;
+}
+
+.chart-table {
+  border-collapse: separate;
+  border-spacing: 3px;
+  width: 100%;
+  table-layout: fixed;
+}
+
+.chart-table th {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--text-dim);
+  text-align: center;
+  padding: 2px;
+}
+
+.chart-table th.row-label { color: var(--text); }
+
+.chart-cell {
+  height: 33px;
+  text-align: center;
+  vertical-align: middle;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 14px;
+  font-weight: 800;
+  border-radius: 6px;
+}
+
+.c-h    { background: #e9ecef; color: #26303a; }
+.c-s    { background: var(--gold); color: #4a3608; }
+.c-d    { background: #2e9e5b; color: #fff; }
+.c-ds   { background: #3a9ea0; color: #fff; }
+.c-y    { background: #2e9e5b; color: #fff; }
+.c-n    { background: #e9ecef; color: #26303a; }
+.c-sur  { background: #8a5cd6; color: #fff; font-size: 11px; }
+.c-empty { background: rgba(255,255,255,.05); }
+
+.chart-cell.blink {
+  animation: cell-blink .65s ease-in-out infinite;
+  position: relative;
+  z-index: 2;
+}
+
+@keyframes cell-blink {
+  0%, 100% {
+    box-shadow: 0 0 0 2.5px #fff, 0 0 14px rgba(255,255,255,.9);
+    filter: brightness(1.25);
+  }
+  50% {
+    box-shadow: 0 0 0 1px rgba(255,255,255,.25);
+    filter: brightness(.95);
+  }
+}
+
+.chart-legend {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px 26px;
+  margin-top: 26px;
+  font-size: 15px;
+  color: var(--text-dim);
+}
+
+.chart-legend span { display: inline-flex; align-items: center; gap: 8px; }
+
+.chart-legend i.chart-cell {
+  font-style: normal;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 27px;
+}
 
 /* ============ Settings modal ============ */
 .modal-backdrop {
@@ -625,4 +822,6 @@ body {
   .card .pip { font-size: 32px; }
   .card .corner .rank { font-size: 20px; }
   .message { font-size: 22px; }
+  .hand-odds { font-size: 13px; }
+  .hand-odds span { padding: 4px 10px; }
 }

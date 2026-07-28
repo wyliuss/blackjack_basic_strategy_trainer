@@ -34,16 +34,104 @@ const state = {
   settings: {
     showTotals: true,
     dealSpeed: 1,
+    volume: 1,
+    feedback: true,
+  },
+  stats: {
+    correct: 0,
+    total: 0,
+    streak: 0,
   },
 };
 
 let cardSeq = 0;
 
-/* ---------- Strategy hook (wired up in the next step) ---------- */
+/* ---------- Basic strategy evaluation ---------- */
+
+const ACTION_LABELS = {
+  hit: "Hit",
+  stand: "Stand",
+  double: "Double",
+  split: "Split",
+  surrender: "Surrender",
+};
 
 function onPlayerAction(action, hand, dealerUpCard) {
-  // Perfect basic strategy evaluation will be plugged in here.
-  // action: "hit" | "stand" | "double" | "split" | "surrender"
+  const opts = {
+    canDouble: hand.cards.length === 2 && state.balance >= hand.bet && !hand.splitAces,
+    canSplit: canSplit(hand),
+    canSurrender: hand.cards.length === 2 && !hand.fromSplit && state.hands.length === 1,
+    das: true,
+  };
+  const optimal = getOptimalAction(hand.cards, dealerUpCard, opts);
+  const correct = action === optimal;
+
+  state.stats.total++;
+  if (correct) {
+    state.stats.correct++;
+    state.stats.streak++;
+  } else {
+    state.stats.streak = 0;
+  }
+  saveStats();
+  renderStats();
+
+  if (state.settings.feedback) showFeedback(correct, action, optimal);
+}
+
+function showFeedback(correct, action, optimal) {
+  el.strategyFeedback.hidden = false;
+  el.strategyFeedback.className = "strategy-feedback " + (correct ? "good" : "bad");
+  el.strategyFeedback.innerHTML = correct
+    ? `✓ <span class="fb-book">${ACTION_LABELS[action]}</span> — correct`
+    : `✗ You: <span class="fb-book">${ACTION_LABELS[action]}</span> · Book: <span class="fb-book">${ACTION_LABELS[optimal]}</span>`;
+  // Restart the pop animation
+  el.strategyFeedback.style.animation = "none";
+  void el.strategyFeedback.offsetWidth;
+  el.strategyFeedback.style.animation = "";
+}
+
+function renderStats() {
+  const { correct, total, streak } = state.stats;
+  el.accuracy.textContent = total === 0 ? "—" : `${Math.round((correct / total) * 100)}%`;
+  el.accuracyStat.title = `${correct}/${total} correct decisions — click to reset stats`;
+  el.streak.textContent = streak;
+}
+
+function loadStats() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("bj-stats"));
+    if (saved) {
+      state.stats.correct = saved.correct || 0;
+      state.stats.total = saved.total || 0;
+      state.stats.streak = saved.streak || 0;
+    }
+  } catch { /* ignore corrupted storage */ }
+  renderStats();
+}
+
+function saveStats() {
+  localStorage.setItem("bj-stats", JSON.stringify(state.stats));
+}
+
+/* Which chart cell decides the play for this hand (mirrors getOptimalAction order) */
+function chartCellForHand(hand) {
+  const up = cardValue(dealerUpCard());
+  const cards = hand.cards;
+  const { total, soft } = handTotals(cards);
+  const isPair = cards.length === 2 && cardValue(cards[0]) === cardValue(cards[1]);
+
+  if (isPair && canSplit(hand) && shouldSplit(cardValue(cards[0]), up, true)) {
+    return { section: "pairs", row: cardValue(cards[0]), up };
+  }
+  const canSur = cards.length === 2 && !hand.fromSplit && state.hands.length === 1;
+  if (canSur && !soft && shouldSurrender(total, up)) {
+    return { section: "surrender", row: total, up };
+  }
+  if (soft) {
+    return { section: "soft", row: Math.min(Math.max(total, 13), 20), up };
+  }
+  return { section: "hard", row: Math.min(Math.max(total, 8), 17), up };
 }
 
 /* ---------- Sound ---------- */
@@ -83,7 +171,7 @@ function playSound(buffer, { delayMs = 0, volume = 0.6, pitchVariation = 0 } = {
   src.buffer = buffer;
   src.playbackRate.value = 1 - pitchVariation + Math.random() * pitchVariation * 2;
   const gain = audioCtx.createGain();
-  gain.gain.value = volume;
+  gain.gain.value = volume * state.settings.volume;
   src.connect(gain).connect(audioCtx.destination);
   src.start(audioCtx.currentTime + delayMs / 1000);
 }
@@ -155,6 +243,11 @@ function isBust(cards) {
 
 const el = {
   balance: document.getElementById("balance"),
+  balanceStat: document.getElementById("balance-stat"),
+  accuracy: document.getElementById("accuracy"),
+  accuracyStat: document.getElementById("accuracy-stat"),
+  streak: document.getElementById("streak"),
+  strategyFeedback: document.getElementById("strategy-feedback"),
   shoeCount: document.getElementById("shoe-count"),
   shoe: document.getElementById("shoe"),
   dealerCards: document.getElementById("dealer-cards"),
@@ -173,8 +266,11 @@ const el = {
   settingsBackdrop: document.getElementById("settings-backdrop"),
   btnCloseSettings: document.getElementById("btn-close-settings"),
   toggleTotals: document.getElementById("toggle-totals"),
+  toggleFeedback: document.getElementById("toggle-feedback"),
   rangeSpeed: document.getElementById("range-speed"),
   speedValue: document.getElementById("speed-value"),
+  rangeVolume: document.getElementById("range-volume"),
+  volumeValue: document.getElementById("volume-value"),
 };
 
 function renderCard(card, faceDown = false) {
@@ -291,10 +387,30 @@ function render() {
     }
 
     handDiv.appendChild(info);
+
+    // Live win/push/lose probabilities
+    if ((state.phase === "playing" || state.phase === "dealer") && !hand.surrendered) {
+      const odds = handOdds(hand.cards, state.dealerHand, state.dealerHoleHidden, {
+        done: hand.done,
+        canDouble: hand.cards.length === 2 && !hand.splitAces && state.balance >= hand.bet,
+      });
+      const oddsDiv = document.createElement("div");
+      oddsDiv.className = "hand-odds";
+      oddsDiv.innerHTML =
+        `<span class="o-you">You ${Math.round(odds.win * 100)}%</span>` +
+        `<span class="o-tie">Tie ${Math.round(odds.push * 100)}%</span>` +
+        `<span class="o-dealer">Dealer ${Math.round(odds.lose * 100)}%</span>`;
+      handDiv.appendChild(oddsDiv);
+    }
+
     el.playerHands.appendChild(handDiv);
   });
 
   animateNewCards();
+
+  updateChartHighlight(
+    state.phase === "playing" ? chartCellForHand(currentHand()) : null
+  );
 
   // Panels
   el.dealPanel.hidden = !(state.phase === "betting" || state.phase === "ended");
@@ -355,6 +471,7 @@ function deal() {
   state.activeHand = 0;
   state.phase = "playing";
   setMessage("");
+  el.strategyFeedback.hidden = true;
 
   const playerBJ = isBlackjack(state.hands[0].cards);
   const dealerBJ = isBlackjack(state.dealerHand);
@@ -567,11 +684,16 @@ function loadSettings() {
     if (saved) {
       if (typeof saved.showTotals === "boolean") state.settings.showTotals = saved.showTotals;
       if (typeof saved.dealSpeed === "number") state.settings.dealSpeed = saved.dealSpeed;
+      if (typeof saved.volume === "number") state.settings.volume = saved.volume;
+      if (typeof saved.feedback === "boolean") state.settings.feedback = saved.feedback;
     }
   } catch { /* ignore corrupted storage */ }
   el.toggleTotals.checked = state.settings.showTotals;
+  el.toggleFeedback.checked = state.settings.feedback;
   el.rangeSpeed.value = state.settings.dealSpeed;
   el.speedValue.textContent = `${state.settings.dealSpeed}x`;
+  el.rangeVolume.value = Math.round(state.settings.volume * 100);
+  el.volumeValue.textContent = `${Math.round(state.settings.volume * 100)}%`;
 }
 
 function saveSettings() {
@@ -598,15 +720,42 @@ el.toggleTotals.addEventListener("change", () => {
   render();
 });
 
+el.toggleFeedback.addEventListener("change", () => {
+  state.settings.feedback = el.toggleFeedback.checked;
+  if (!state.settings.feedback) el.strategyFeedback.hidden = true;
+  saveSettings();
+});
+
 el.rangeSpeed.addEventListener("input", () => {
   state.settings.dealSpeed = Number(el.rangeSpeed.value);
   el.speedValue.textContent = `${state.settings.dealSpeed}x`;
   saveSettings();
 });
 
+el.rangeVolume.addEventListener("input", () => {
+  state.settings.volume = Number(el.rangeVolume.value) / 100;
+  el.volumeValue.textContent = `${el.rangeVolume.value}%`;
+  saveSettings();
+});
+
+// Preview the volume level when the slider is released
+el.rangeVolume.addEventListener("change", () => playDealSound());
+
 /* ---------- Events ---------- */
 
 el.btnDeal.addEventListener("click", deal);
+el.balanceStat.addEventListener("click", () => {
+  // Only between rounds, so an in-progress bet isn't wiped out
+  if (state.phase !== "betting" && state.phase !== "ended") return;
+  state.balance = SETTINGS.startBalance;
+  setMessage(`Balance reset to $${SETTINGS.startBalance}`);
+  render();
+});
+el.accuracyStat.addEventListener("click", () => {
+  state.stats = { correct: 0, total: 0, streak: 0 };
+  saveStats();
+  renderStats();
+});
 el.btnHit.addEventListener("click", hit);
 el.btnStand.addEventListener("click", stand);
 el.btnDouble.addEventListener("click", doubleDown);
@@ -624,6 +773,11 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
   }
 
+  if (e.key === "c" || e.key === "C") {
+    toggleChart();
+    return;
+  }
+
   if (state.phase === "playing") {
     switch (e.key) {
       case "ArrowUp": hit(); break;
@@ -632,7 +786,10 @@ document.addEventListener("keydown", (e) => {
       case "ArrowRight": doubleDown(); break;
       case "r": case "R": surrender(); break;
     }
-  } else if ((state.phase === "betting" || state.phase === "ended") && e.key === " ") {
+  } else if (
+    (state.phase === "betting" || state.phase === "ended") &&
+    [" ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)
+  ) {
     deal();
   }
 });
@@ -643,6 +800,7 @@ document.addEventListener("pointerdown", unlockAudio);
 document.addEventListener("keydown", unlockAudio);
 
 loadSettings();
+loadStats();
 initAudio();
 state.shoe = buildShoe();
 render();

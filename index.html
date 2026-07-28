@@ -17,14 +17,23 @@
       <h1>Blackjack <span class="brand-sub">Basic Strategy Trainer</span></h1>
     </div>
     <div class="topbar-right">
-      <div class="stat">
+      <button class="stat stat-click" id="balance-stat" title="Click to reset balance to $100">
         <span class="stat-label">Balance</span>
-        <span class="stat-value" id="balance">1000</span>
+        <span class="stat-value" id="balance">100</span>
+      </button>
+      <button class="stat stat-click" id="accuracy-stat" title="Correct decisions — click to reset stats">
+        <span class="stat-label">Accuracy</span>
+        <span class="stat-value" id="accuracy">—</span>
+      </button>
+      <div class="stat">
+        <span class="stat-label">Streak</span>
+        <span class="stat-value" id="streak">0</span>
       </div>
       <div class="stat">
         <span class="stat-label">Cards left</span>
         <span class="stat-value" id="shoe-count">312</span>
       </div>
+      <button class="btn-settings" id="btn-chart" title="Strategy chart (C)">🃏</button>
       <button class="btn-settings" id="btn-settings" title="Settings">⚙</button>
     </div>
   </header>
@@ -52,6 +61,7 @@
         <div class="table-center">
           <div class="table-rules">BLACKJACK PAYS 3:2 &nbsp;•&nbsp; DEALER STANDS ON 17 &nbsp;•&nbsp; 6 DECKS</div>
           <div class="message" id="message"></div>
+          <div class="strategy-feedback" id="strategy-feedback" hidden></div>
         </div>
 
         <!-- Player area -->
@@ -89,6 +99,15 @@
 
   </footer>
 
+  <!-- Strategy chart drawer -->
+  <aside class="chart-drawer" id="chart-drawer">
+    <div class="chart-header">
+      <h2>Basic Strategy</h2>
+      <button class="btn-clear" id="btn-close-chart" title="Close (C)">✕</button>
+    </div>
+    <div class="chart-content" id="chart-content"></div>
+  </aside>
+
   <!-- Settings modal -->
   <div class="modal-backdrop" id="settings-backdrop" hidden>
     <div class="modal">
@@ -97,6 +116,16 @@
         <button class="btn-clear modal-close" id="btn-close-settings" title="Close">✕</button>
       </div>
       <div class="modal-body">
+        <label class="setting-row">
+          <div class="setting-text">
+            <span class="setting-title">Strategy feedback</span>
+            <span class="setting-desc">Rate every decision against perfect basic strategy</span>
+          </div>
+          <span class="switch">
+            <input type="checkbox" id="toggle-feedback" checked />
+            <span class="slider"></span>
+          </span>
+        </label>
         <label class="setting-row">
           <div class="setting-text">
             <span class="setting-title">Show hand totals</span>
@@ -117,10 +146,23 @@
             <span class="range-value" id="speed-value">1x</span>
           </div>
         </div>
+        <div class="setting-row">
+          <div class="setting-text">
+            <span class="setting-title">Sound volume</span>
+            <span class="setting-desc">Card and win sound effects</span>
+          </div>
+          <div class="range-control">
+            <input type="range" id="range-volume" min="0" max="100" step="5" value="100" />
+            <span class="range-value" id="volume-value">100%</span>
+          </div>
+        </div>
       </div>
     </div>
   </div>
 
+  <script src="js/strategy.js"></script>
+  <script src="js/odds.js"></script>
+  <script src="js/chart.js"></script>
   <script src="js/game.js"></script>
 </body>
 </html>
