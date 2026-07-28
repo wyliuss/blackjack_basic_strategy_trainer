@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Blackjack — Basic Strategy Trainer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700;800&family=JetBrains+Mono:wght@600;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-icon">♠</span>
+      <h1>Blackjack <span class="brand-sub">Basic Strategy Trainer</span></h1>
+    </div>
+    <div class="topbar-right">
+      <div class="stat">
+        <span class="stat-label">Balance</span>
+        <span class="stat-value" id="balance">1000</span>
+      </div>
+      <div class="stat">
+        <span class="stat-label">Cards left</span>
+        <span class="stat-value" id="shoe-count">312</span>
+      </div>
+      <button class="btn-settings" id="btn-settings" title="Settings">⚙</button>
+    </div>
+  </header>
+
+  <main class="table-wrap">
+    <div class="table">
+      <div class="table-inner">
+
+        <!-- Shoe (kortų batelis) -->
+        <div class="shoe" id="shoe">
+          <div class="shoe-card"></div>
+          <div class="shoe-card"></div>
+          <div class="shoe-card"></div>
+        </div>
+
+        <!-- Dealer area -->
+        <section class="dealer-area">
+          <div class="area-label">
+            <span>Dealer</span>
+            <span class="score-badge" id="dealer-score" hidden></span>
+          </div>
+          <div class="cards" id="dealer-cards"></div>
+        </section>
+
+        <div class="table-center">
+          <div class="table-rules">BLACKJACK PAYS 3:2 &nbsp;•&nbsp; DEALER STANDS ON 17 &nbsp;•&nbsp; 6 DECKS</div>
+          <div class="message" id="message"></div>
+        </div>
+
+        <!-- Player area -->
+        <section class="player-area">
+          <div class="hands" id="player-hands"></div>
+          <div class="area-label player-label">
+            <span>You</span>
+          </div>
+        </section>
+
+      </div>
+    </div>
+  </main>
+
+  <footer class="controls">
+
+    <!-- Deal phase (start & between rounds) -->
+    <div class="deal-panel" id="deal-panel">
+      <div class="bet-display">
+        <span class="bet-label">Bet</span>
+        <span class="bet-amount">$10</span>
+        <span class="bet-lock" title="Bet is locked">🔒</span>
+      </div>
+      <button class="btn btn-deal" id="btn-deal">Deal <kbd>Space</kbd></button>
+    </div>
+
+    <!-- Action phase -->
+    <div class="action-panel" id="action-panel" hidden>
+      <button class="btn btn-action btn-hit" id="btn-hit">Hit <kbd>↑</kbd></button>
+      <button class="btn btn-action btn-stand" id="btn-stand">Stand <kbd>←</kbd></button>
+      <button class="btn btn-action btn-double" id="btn-double">Double <kbd>→</kbd></button>
+      <button class="btn btn-action btn-split" id="btn-split">Split <kbd>↓</kbd></button>
+      <button class="btn btn-action btn-surrender" id="btn-surrender">Surrender <kbd>R</kbd></button>
+    </div>
+
+  </footer>
+
+  <!-- Settings modal -->
+  <div class="modal-backdrop" id="settings-backdrop" hidden>
+    <div class="modal">
+      <div class="modal-header">
+        <h2>Settings</h2>
+        <button class="btn-clear modal-close" id="btn-close-settings" title="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <label class="setting-row">
+          <div class="setting-text">
+            <span class="setting-title">Show hand totals</span>
+            <span class="setting-desc">Turn off to practice counting the cards yourself</span>
+          </div>
+          <span class="switch">
+            <input type="checkbox" id="toggle-totals" checked />
+            <span class="slider"></span>
+          </span>
+        </label>
+        <div class="setting-row">
+          <div class="setting-text">
+            <span class="setting-title">Deal speed</span>
+            <span class="setting-desc">How fast cards fly out of the shoe</span>
+          </div>
+          <div class="range-control">
+            <input type="range" id="range-speed" min="0.5" max="2.5" step="0.25" value="1" />
+            <span class="range-value" id="speed-value">1x</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/game.js"></script>
+</body>
+</html>

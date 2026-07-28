@@ -1,0 +1,649 @@
+"use strict";
+
+/* =========================================================
+   Blackjack — game logic
+   Rules: 6 decks, dealer stands on all 17 (S17),
+   blackjack pays 3:2, double on any 2 cards,
+   double after split (DAS) allowed, split up to 4 hands,
+   split aces get one card each, surrender first action only.
+   ========================================================= */
+
+const SETTINGS = {
+  decks: 6,
+  startBalance: 100,
+  fixedBet: 10,
+  maxHands: 4,
+  reshufflePenetration: 0.25, // reshuffle when less than 25% of the shoe remains
+};
+
+const SUITS = ["♠", "♥", "♦", "♣"];
+const RANKS = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"];
+
+/* ---------- State ---------- */
+
+const state = {
+  shoe: [],
+  balance: SETTINGS.startBalance,
+  dealerHand: [],
+  dealerHoleHidden: true,
+  holeFlipDone: false,
+  hands: [],          // [{ cards, bet, done, doubled, surrendered, fromSplit, splitAces, result }]
+  activeHand: 0,
+  phase: "betting",   // betting | playing | dealer | ended
+  animatedCards: new Set(), // card ids that already played the deal animation
+  settings: {
+    showTotals: true,
+    dealSpeed: 1,
+  },
+};
+
+let cardSeq = 0;
+
+/* ---------- Strategy hook (wired up in the next step) ---------- */
+
+function onPlayerAction(action, hand, dealerUpCard) {
+  // Perfect basic strategy evaluation will be plugged in here.
+  // action: "hit" | "stand" | "double" | "split" | "surrender"
+}
+
+/* ---------- Sound ---------- */
+
+let audioCtx = null;
+let dealSoundBuffer = null;
+let winSoundBuffer = null;
+
+async function loadSound(url) {
+  const res = await fetch(url);
+  const data = await res.arrayBuffer();
+  return audioCtx.decodeAudioData(data);
+}
+
+async function initAudio() {
+  try {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    [dealSoundBuffer, winSoundBuffer] = await Promise.all([
+      loadSound("assets/sounds/card-deal.mp3"),
+      loadSound("assets/sounds/win.mp3"),
+    ]);
+  } catch {
+    dealSoundBuffer = winSoundBuffer = null; // no sound — the game still works
+  }
+}
+
+/* Browsers keep the audio context suspended until a user gesture */
+function unlockAudio() {
+  if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+}
+
+function playSound(buffer, { delayMs = 0, volume = 0.6, pitchVariation = 0 } = {}) {
+  if (!audioCtx || !buffer) return;
+  // currentTime is frozen while suspended, so scheduled sounds stay in sync after resume
+  if (audioCtx.state === "suspended") audioCtx.resume();
+  const src = audioCtx.createBufferSource();
+  src.buffer = buffer;
+  src.playbackRate.value = 1 - pitchVariation + Math.random() * pitchVariation * 2;
+  const gain = audioCtx.createGain();
+  gain.gain.value = volume;
+  src.connect(gain).connect(audioCtx.destination);
+  src.start(audioCtx.currentTime + delayMs / 1000);
+}
+
+function playDealSound(delayMs = 0) {
+  // Subtle pitch variation so consecutive cards don't sound robotic
+  playSound(dealSoundBuffer, { delayMs, volume: 0.6, pitchVariation: 0.08 });
+}
+
+function playWinSound() {
+  playSound(winSoundBuffer, { volume: 0.5 });
+}
+
+/* ---------- Cards & shoe ---------- */
+
+function buildShoe() {
+  const shoe = [];
+  for (let d = 0; d < SETTINGS.decks; d++) {
+    for (const suit of SUITS) {
+      for (const rank of RANKS) {
+        shoe.push({ rank, suit });
+      }
+    }
+  }
+  // Fisher–Yates shuffle
+  for (let i = shoe.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [shoe[i], shoe[j]] = [shoe[j], shoe[i]];
+  }
+  return shoe;
+}
+
+function drawCard() {
+  const card = state.shoe.pop();
+  card.id = ++cardSeq;
+  return card;
+}
+
+function cardValue(card) {
+  if (card.rank === "A") return 11;
+  if (["10", "J", "Q", "K"].includes(card.rank)) return 10;
+  return parseInt(card.rank, 10);
+}
+
+function handTotals(cards) {
+  let total = 0;
+  let aces = 0;
+  for (const c of cards) {
+    total += cardValue(c);
+    if (c.rank === "A") aces++;
+  }
+  while (total > 21 && aces > 0) {
+    total -= 10;
+    aces--;
+  }
+  const soft = aces > 0 && total <= 21;
+  return { total, soft };
+}
+
+function isBlackjack(cards) {
+  return cards.length === 2 && handTotals(cards).total === 21;
+}
+
+function isBust(cards) {
+  return handTotals(cards).total > 21;
+}
+
+/* ---------- DOM ---------- */
+
+const el = {
+  balance: document.getElementById("balance"),
+  shoeCount: document.getElementById("shoe-count"),
+  shoe: document.getElementById("shoe"),
+  dealerCards: document.getElementById("dealer-cards"),
+  dealerScore: document.getElementById("dealer-score"),
+  playerHands: document.getElementById("player-hands"),
+  message: document.getElementById("message"),
+  dealPanel: document.getElementById("deal-panel"),
+  actionPanel: document.getElementById("action-panel"),
+  btnDeal: document.getElementById("btn-deal"),
+  btnHit: document.getElementById("btn-hit"),
+  btnStand: document.getElementById("btn-stand"),
+  btnDouble: document.getElementById("btn-double"),
+  btnSplit: document.getElementById("btn-split"),
+  btnSurrender: document.getElementById("btn-surrender"),
+  btnSettings: document.getElementById("btn-settings"),
+  settingsBackdrop: document.getElementById("settings-backdrop"),
+  btnCloseSettings: document.getElementById("btn-close-settings"),
+  toggleTotals: document.getElementById("toggle-totals"),
+  rangeSpeed: document.getElementById("range-speed"),
+  speedValue: document.getElementById("speed-value"),
+};
+
+function renderCard(card, faceDown = false) {
+  const div = document.createElement("div");
+  div.dataset.cardId = card.id;
+  if (faceDown) {
+    div.className = "card back";
+    return div;
+  }
+  const red = card.suit === "♥" || card.suit === "♦";
+  div.className = "card" + (red ? " red" : "");
+  div.innerHTML = `
+    <div class="corner">
+      <span class="rank">${card.rank}</span>
+      <span class="suit-small">${card.suit}</span>
+    </div>
+    <div class="pip">${card.suit}</div>`;
+  return div;
+}
+
+function scoreText(cards) {
+  const { total, soft } = handTotals(cards);
+  if (isBlackjack(cards)) return "BJ";
+  return soft && total !== 21 ? `${total - 10} / ${total}` : String(total);
+}
+
+/* Animate cards that appeared in this render: fly in from the shoe */
+function animateNewCards() {
+  const speed = state.settings.dealSpeed;
+  const stagger = Math.round(160 / speed);
+  const duration = 0.5 / speed;
+
+  const shoeRect = el.shoe.getBoundingClientRect();
+  const cardEls = Array.from(document.querySelectorAll(".table .card[data-card-id]"))
+    .filter(c => !state.animatedCards.has(Number(c.dataset.cardId)))
+    .sort((a, b) => Number(a.dataset.cardId) - Number(b.dataset.cardId));
+
+  cardEls.forEach((cardEl, i) => {
+    const id = Number(cardEl.dataset.cardId);
+    state.animatedCards.add(id);
+    const rect = cardEl.getBoundingClientRect();
+    cardEl.style.setProperty("--dx", `${shoeRect.left - rect.left}px`);
+    cardEl.style.setProperty("--dy", `${shoeRect.top - rect.top}px`);
+    cardEl.style.animationDelay = `${i * stagger}ms`;
+    cardEl.style.animationDuration = `${duration}s`;
+    cardEl.classList.add("dealt");
+    playDealSound(i * stagger);
+  });
+}
+
+function render() {
+  el.balance.textContent = state.balance;
+  el.shoeCount.textContent = state.shoe.length;
+
+  const showTotals = state.settings.showTotals;
+
+  // Dealer
+  el.dealerCards.innerHTML = "";
+  state.dealerHand.forEach((card, i) => {
+    const hidden = state.dealerHoleHidden && i === 1;
+    const cardEl = renderCard(card, hidden);
+    // Flip animation the moment the hole card is revealed
+    if (i === 1 && !state.dealerHoleHidden && !state.holeFlipDone) {
+      cardEl.classList.add("flipped");
+      state.animatedCards.add(card.id); // don't fly it in from the shoe again
+      playDealSound();
+    }
+    el.dealerCards.appendChild(cardEl);
+  });
+  if (!state.dealerHoleHidden && state.dealerHand.length > 0) state.holeFlipDone = true;
+
+  if (state.dealerHand.length > 0 && showTotals) {
+    el.dealerScore.hidden = false;
+    el.dealerScore.textContent = state.dealerHoleHidden
+      ? (cardValue(state.dealerHand[0]) === 11 ? "A" : String(cardValue(state.dealerHand[0])))
+      : scoreText(state.dealerHand);
+  } else {
+    el.dealerScore.hidden = true;
+  }
+
+  // Player hands
+  el.playerHands.innerHTML = "";
+  state.hands.forEach((hand, i) => {
+    const handDiv = document.createElement("div");
+    handDiv.className = "hand";
+    if (state.phase === "playing" && i === state.activeHand) handDiv.classList.add("active");
+    if (hand.done && state.phase === "playing") handDiv.classList.add("done");
+
+    const cardsDiv = document.createElement("div");
+    cardsDiv.className = "cards";
+    hand.cards.forEach(c => cardsDiv.appendChild(renderCard(c)));
+    handDiv.appendChild(cardsDiv);
+
+    const info = document.createElement("div");
+    info.className = "hand-info";
+
+    if (showTotals) {
+      const score = document.createElement("span");
+      score.className = "score-badge";
+      score.textContent = hand.surrendered ? "—" : scoreText(hand.cards);
+      info.appendChild(score);
+    }
+
+    const betSpan = document.createElement("span");
+    betSpan.className = "hand-bet";
+    betSpan.textContent = `$${hand.bet}`;
+    info.appendChild(betSpan);
+
+    if (hand.result) {
+      const res = document.createElement("span");
+      res.className = `hand-result ${hand.result.cls}`;
+      res.textContent = hand.result.text;
+      info.appendChild(res);
+    }
+
+    handDiv.appendChild(info);
+    el.playerHands.appendChild(handDiv);
+  });
+
+  animateNewCards();
+
+  // Panels
+  el.dealPanel.hidden = !(state.phase === "betting" || state.phase === "ended");
+  el.actionPanel.hidden = state.phase !== "playing";
+
+  if (state.phase === "playing") {
+    const hand = state.hands[state.activeHand];
+    const canAfford = state.balance >= hand.bet;
+    const twoCards = hand.cards.length === 2;
+    el.btnDouble.disabled = !(twoCards && canAfford && !hand.splitAces);
+    el.btnSplit.disabled = !canSplit(hand);
+    el.btnSurrender.disabled = !(twoCards && !hand.fromSplit && state.hands.length === 1);
+  }
+}
+
+function setMessage(text, cls = "") {
+  el.message.textContent = text;
+  el.message.className = "message" + (cls ? " " + cls : "");
+}
+
+/* ---------- Game flow ---------- */
+
+function ensureShoe() {
+  const minCards = SETTINGS.decks * 52 * SETTINGS.reshufflePenetration;
+  if (state.shoe.length < minCards) {
+    state.shoe = buildShoe();
+    setMessage("Shoe reshuffled");
+  }
+}
+
+function deal() {
+  if (state.phase !== "betting" && state.phase !== "ended") return;
+  ensureShoe();
+
+  const bet = SETTINGS.fixedBet;
+  state.balance -= bet;
+  state.animatedCards.clear();
+  state.holeFlipDone = false;
+
+  // Deal order like at a real table: player, dealer, player, dealer
+  const p1 = drawCard();
+  const d1 = drawCard();
+  const p2 = drawCard();
+  const d2 = drawCard();
+
+  state.dealerHand = [d1, d2];
+  state.dealerHoleHidden = true;
+  state.hands = [{
+    cards: [p1, p2],
+    bet,
+    done: false,
+    doubled: false,
+    surrendered: false,
+    fromSplit: false,
+    splitAces: false,
+    result: null,
+  }];
+  state.activeHand = 0;
+  state.phase = "playing";
+  setMessage("");
+
+  const playerBJ = isBlackjack(state.hands[0].cards);
+  const dealerBJ = isBlackjack(state.dealerHand);
+
+  // Dealer peeks under an A or a 10-value upcard
+  if (dealerBJ || playerBJ) {
+    state.hands[0].done = true;
+    finishRound();
+    return;
+  }
+
+  render();
+}
+
+function currentHand() {
+  return state.hands[state.activeHand];
+}
+
+function dealerUpCard() {
+  return state.dealerHand[0];
+}
+
+function canSplit(hand) {
+  return (
+    hand.cards.length === 2 &&
+    cardValue(hand.cards[0]) === cardValue(hand.cards[1]) &&
+    state.hands.length < SETTINGS.maxHands &&
+    state.balance >= hand.bet &&
+    !hand.splitAces
+  );
+}
+
+function hit() {
+  const hand = currentHand();
+  onPlayerAction("hit", hand, dealerUpCard());
+  hand.cards.push(drawCard());
+  if (isBust(hand.cards) || handTotals(hand.cards).total === 21) {
+    hand.done = true;
+    nextHandOrDealer();
+  }
+  render();
+}
+
+function stand() {
+  const hand = currentHand();
+  onPlayerAction("stand", hand, dealerUpCard());
+  hand.done = true;
+  nextHandOrDealer();
+  render();
+}
+
+function doubleDown() {
+  const hand = currentHand();
+  if (el.btnDouble.disabled) return;
+  onPlayerAction("double", hand, dealerUpCard());
+  state.balance -= hand.bet;
+  hand.bet *= 2;
+  hand.doubled = true;
+  hand.cards.push(drawCard());
+  hand.done = true;
+  nextHandOrDealer();
+  render();
+}
+
+function split() {
+  const hand = currentHand();
+  if (!canSplit(hand)) return;
+  onPlayerAction("split", hand, dealerUpCard());
+
+  const isAces = hand.cards[0].rank === "A";
+  state.balance -= hand.bet;
+
+  const newHand = {
+    cards: [hand.cards.pop()],
+    bet: hand.bet,
+    done: false,
+    doubled: false,
+    surrendered: false,
+    fromSplit: true,
+    splitAces: isAces,
+    result: null,
+  };
+  hand.fromSplit = true;
+  hand.splitAces = isAces;
+  state.hands.splice(state.activeHand + 1, 0, newHand);
+
+  hand.cards.push(drawCard());
+  newHand.cards.push(drawCard());
+
+  // Split aces receive one card each
+  if (isAces) {
+    hand.done = true;
+    newHand.done = true;
+    nextHandOrDealer();
+  } else if (handTotals(hand.cards).total === 21) {
+    hand.done = true;
+    nextHandOrDealer();
+  }
+  render();
+}
+
+function surrender() {
+  const hand = currentHand();
+  if (el.btnSurrender.disabled) return;
+  onPlayerAction("surrender", hand, dealerUpCard());
+  hand.surrendered = true;
+  hand.done = true;
+  state.balance += hand.bet / 2;
+  finishRound();
+}
+
+function nextHandOrDealer() {
+  const next = state.hands.findIndex(h => !h.done);
+  if (next !== -1) {
+    state.activeHand = next;
+    return;
+  }
+  playDealer();
+}
+
+function playDealer() {
+  state.phase = "dealer";
+  state.dealerHoleHidden = false;
+  render();
+
+  const someoneAlive = state.hands.some(h => !isBust(h.cards) && !h.surrendered);
+  const stepDelay = Math.round(600 / state.settings.dealSpeed);
+
+  const step = () => {
+    const { total } = handTotals(state.dealerHand);
+    if (someoneAlive && total < 17) {
+      state.dealerHand.push(drawCard());
+      render();
+      setTimeout(step, stepDelay);
+    } else {
+      finishRound();
+    }
+  };
+  setTimeout(step, stepDelay);
+}
+
+function finishRound() {
+  state.phase = "ended";
+  state.dealerHoleHidden = false;
+
+  const dealerBJ = isBlackjack(state.dealerHand);
+  const dealerTotal = handTotals(state.dealerHand).total;
+  const dealerBust = dealerTotal > 21;
+
+  let net = 0; // net result for the round message
+
+  for (const hand of state.hands) {
+    if (hand.surrendered) {
+      hand.result = { text: "Surrendered", cls: "lose" };
+      net -= hand.bet / 2;
+      continue;
+    }
+
+    const playerBJ = isBlackjack(hand.cards) && !hand.fromSplit;
+    const playerTotal = handTotals(hand.cards).total;
+
+    if (isBust(hand.cards)) {
+      hand.result = { text: "Bust", cls: "lose" };
+      net -= hand.bet;
+    } else if (playerBJ && dealerBJ) {
+      hand.result = { text: "Push", cls: "push" };
+      state.balance += hand.bet;
+    } else if (playerBJ) {
+      hand.result = { text: "Blackjack!", cls: "win" };
+      state.balance += hand.bet * 2.5;
+      net += hand.bet * 1.5;
+    } else if (dealerBJ) {
+      hand.result = { text: "Lose", cls: "lose" };
+      net -= hand.bet;
+    } else if (dealerBust || playerTotal > dealerTotal) {
+      hand.result = { text: "Win", cls: "win" };
+      state.balance += hand.bet * 2;
+      net += hand.bet;
+    } else if (playerTotal === dealerTotal) {
+      hand.result = { text: "Push", cls: "push" };
+      state.balance += hand.bet;
+    } else {
+      hand.result = { text: "Lose", cls: "lose" };
+      net -= hand.bet;
+    }
+  }
+
+  if (net > 0) {
+    setMessage(`You won +$${net}`, "win");
+    playWinSound();
+  } else if (net < 0) {
+    setMessage(`You lost $${Math.abs(net)}`, "lose");
+  } else {
+    setMessage("Push", "push");
+  }
+
+  if (state.balance < SETTINGS.fixedBet) {
+    setMessage(`Out of money — restarting with $${SETTINGS.startBalance}`, "lose");
+    state.balance = SETTINGS.startBalance;
+  }
+
+  render();
+}
+
+/* ---------- Settings ---------- */
+
+function loadSettings() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("bj-settings"));
+    if (saved) {
+      if (typeof saved.showTotals === "boolean") state.settings.showTotals = saved.showTotals;
+      if (typeof saved.dealSpeed === "number") state.settings.dealSpeed = saved.dealSpeed;
+    }
+  } catch { /* ignore corrupted storage */ }
+  el.toggleTotals.checked = state.settings.showTotals;
+  el.rangeSpeed.value = state.settings.dealSpeed;
+  el.speedValue.textContent = `${state.settings.dealSpeed}x`;
+}
+
+function saveSettings() {
+  localStorage.setItem("bj-settings", JSON.stringify(state.settings));
+}
+
+function openSettings() {
+  el.settingsBackdrop.hidden = false;
+}
+
+function closeSettings() {
+  el.settingsBackdrop.hidden = true;
+}
+
+el.btnSettings.addEventListener("click", openSettings);
+el.btnCloseSettings.addEventListener("click", closeSettings);
+el.settingsBackdrop.addEventListener("click", (e) => {
+  if (e.target === el.settingsBackdrop) closeSettings();
+});
+
+el.toggleTotals.addEventListener("change", () => {
+  state.settings.showTotals = el.toggleTotals.checked;
+  saveSettings();
+  render();
+});
+
+el.rangeSpeed.addEventListener("input", () => {
+  state.settings.dealSpeed = Number(el.rangeSpeed.value);
+  el.speedValue.textContent = `${state.settings.dealSpeed}x`;
+  saveSettings();
+});
+
+/* ---------- Events ---------- */
+
+el.btnDeal.addEventListener("click", deal);
+el.btnHit.addEventListener("click", hit);
+el.btnStand.addEventListener("click", stand);
+el.btnDouble.addEventListener("click", doubleDown);
+el.btnSplit.addEventListener("click", split);
+el.btnSurrender.addEventListener("click", surrender);
+
+document.addEventListener("keydown", (e) => {
+  if (!el.settingsBackdrop.hidden) {
+    if (e.key === "Escape") closeSettings();
+    return;
+  }
+
+  // Arrows and Space scroll the page by default — block that
+  if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(e.key)) {
+    e.preventDefault();
+  }
+
+  if (state.phase === "playing") {
+    switch (e.key) {
+      case "ArrowUp": hit(); break;
+      case "ArrowLeft": stand(); break;
+      case "ArrowDown": split(); break;
+      case "ArrowRight": doubleDown(); break;
+      case "r": case "R": surrender(); break;
+    }
+  } else if ((state.phase === "betting" || state.phase === "ended") && e.key === " ") {
+    deal();
+  }
+});
+
+/* ---------- Start ---------- */
+
+document.addEventListener("pointerdown", unlockAudio);
+document.addEventListener("keydown", unlockAudio);
+
+loadSettings();
+initAudio();
+state.shoe = buildShoe();
+render();
+setMessage("Press Space to deal");
