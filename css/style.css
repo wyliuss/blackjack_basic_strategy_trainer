@@ -562,6 +562,68 @@ body {
 
 .chart-header .btn-clear { font-size: 24px; }
 
+.chart-tools { display: flex; align-items: center; gap: 14px; }
+
+.chart-hint { font-size: 14px; color: var(--text-dim); }
+
+.weak-picker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--text-dim);
+}
+
+.weak-picker input {
+  width: 56px;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 15px;
+  font-weight: 800;
+  text-align: center;
+  color: var(--gold-bright);
+  background: var(--panel-light);
+  border: 1px solid rgba(255,255,255,.15);
+  border-radius: 8px;
+  padding: 7px 4px;
+  outline: none;
+}
+
+.weak-picker input:focus { border-color: rgba(232,196,106,.6); }
+
+.btn-small { font-size: 14px; padding: 9px 16px; border-radius: 10px; }
+
+.btn-small.active {
+  background: rgba(232,196,106,.2);
+  border-color: rgba(232,196,106,.6);
+  color: var(--gold-bright);
+}
+
+/* Selected drill cells */
+.chart-cell.drill {
+  outline: 2.5px solid var(--gold-bright);
+  outline-offset: -1px;
+  filter: brightness(1.15);
+}
+
+.chart-cell[data-code]:not([data-code=""]) { cursor: pointer; }
+
+/* Accuracy overlay */
+.chart-cell.acc-none { color: var(--text-dim) !important; background: rgba(255,255,255,.06) !important; }
+
+.chart-cell .acc-n {
+  display: block;
+  font-size: 9px;
+  line-height: 1;
+  opacity: .75;
+  margin-top: 2px;
+}
+
+.chart-cell .acc-p {
+  display: block;
+  font-size: 13px;
+  line-height: 1.15;
+}
+
 .chart-content {
   overflow-y: auto;
   width: 100%;
@@ -718,6 +780,24 @@ body {
   color: var(--text-dim);
   margin-top: 3px;
 }
+
+/* Practice mode select */
+.mode-select {
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--panel-light);
+  border: 1px solid rgba(255,255,255,.15);
+  border-radius: 10px;
+  padding: 9px 12px;
+  cursor: pointer;
+  outline: none;
+}
+
+.mode-select:focus { border-color: rgba(232,196,106,.6); }
+
+.mode-select option { background: var(--panel); }
 
 /* Range slider */
 .range-control {

@@ -103,7 +103,18 @@
   <aside class="chart-drawer" id="chart-drawer">
     <div class="chart-header">
       <h2>Basic Strategy</h2>
-      <button class="btn-clear" id="btn-close-chart" title="Close (C)">✕</button>
+      <div class="chart-tools">
+        <span class="chart-hint" id="chart-hint">Click cells to build a custom drill</span>
+        <div class="weak-picker">
+          <span>below</span>
+          <input type="number" id="weak-threshold" min="1" max="100" value="80" />
+          <span>%</span>
+          <button class="btn btn-secondary btn-small" id="btn-select-weak">Select weak cells</button>
+        </div>
+        <button class="btn btn-secondary btn-small" id="btn-clear-drill">Clear drill</button>
+        <button class="btn btn-secondary btn-small" id="btn-acc-overlay">My accuracy</button>
+        <button class="btn-clear" id="btn-close-chart" title="Close (C)">✕</button>
+      </div>
     </div>
     <div class="chart-content" id="chart-content"></div>
   </aside>
@@ -116,6 +127,19 @@
         <button class="btn-clear modal-close" id="btn-close-settings" title="Close">✕</button>
       </div>
       <div class="modal-body">
+        <div class="setting-row">
+          <div class="setting-text">
+            <span class="setting-title">Practice mode</span>
+            <span class="setting-desc">What starting hands you're dealt</span>
+          </div>
+          <select class="mode-select" id="select-mode">
+            <option value="random">Random</option>
+            <option value="soft">Soft hands (with Ace)</option>
+            <option value="hard">Hard totals</option>
+            <option value="pairs">Pairs</option>
+            <option value="custom">Custom — pick in chart</option>
+          </select>
+        </div>
         <label class="setting-row">
           <div class="setting-text">
             <span class="setting-title">Strategy feedback</span>

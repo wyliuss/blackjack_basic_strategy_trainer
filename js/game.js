@@ -36,15 +36,47 @@ const state = {
     dealSpeed: 1,
     volume: 1,
     feedback: true,
+    practiceMode: "random", // random | soft | hard | pairs | custom
   },
   stats: {
     correct: 0,
     total: 0,
     streak: 0,
   },
+  comboStats: new Map(), // "section|row|up" -> { correct, total }
 };
 
 let cardSeq = 0;
+
+/* ---------- API (SQLite via server) ---------- */
+
+function apiPost(url, body) {
+  fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body || {}),
+  }).catch(() => { /* offline — stats just won't persist */ });
+}
+
+async function loadServerState() {
+  try {
+    const res = await fetch("/api/state");
+    const data = await res.json();
+    state.balance = data.balance;
+    state.stats.correct = data.stats.correct;
+    state.stats.total = data.stats.total;
+    state.stats.streak = data.stats.streak;
+    state.comboStats = new Map(
+      data.combos.map(c => [`${c.section}|${c.row}|${c.up}`, { correct: c.correct, total: c.total }])
+    );
+    renderStats();
+    render();
+  } catch { /* server API unavailable — play without persistence */ }
+}
+
+function saveBalance() {
+  apiPost("/api/balance", { balance: state.balance });
+}
 
 /* ---------- Basic strategy evaluation ---------- */
 
@@ -73,9 +105,18 @@ function onPlayerAction(action, hand, dealerUpCard) {
   } else {
     state.stats.streak = 0;
   }
-  saveStats();
-  renderStats();
 
+  // Record the decision against its chart cell in the database
+  const cell = chartCellForHand(hand);
+  const key = `${cell.section}|${cell.row}|${cell.up}`;
+  const combo = state.comboStats.get(key) || { correct: 0, total: 0 };
+  combo.total++;
+  if (correct) combo.correct++;
+  state.comboStats.set(key, combo);
+  apiPost("/api/decision", { ...cell, action, optimal, correct });
+
+  renderStats();
+  refreshAccOverlay();
   if (state.settings.feedback) showFeedback(correct, action, optimal);
 }
 
@@ -98,30 +139,16 @@ function renderStats() {
   el.streak.textContent = streak;
 }
 
-function loadStats() {
-  try {
-    const saved = JSON.parse(localStorage.getItem("bj-stats"));
-    if (saved) {
-      state.stats.correct = saved.correct || 0;
-      state.stats.total = saved.total || 0;
-      state.stats.streak = saved.streak || 0;
-    }
-  } catch { /* ignore corrupted storage */ }
-  renderStats();
-}
-
-function saveStats() {
-  localStorage.setItem("bj-stats", JSON.stringify(state.stats));
-}
-
-/* Which chart cell decides the play for this hand (mirrors getOptimalAction order) */
+/* Which chart cell this hand belongs to — the way you'd read a real chart:
+   a pair always goes to the pairs section (Y or N cell), then surrender,
+   then soft/hard totals. */
 function chartCellForHand(hand) {
   const up = cardValue(dealerUpCard());
   const cards = hand.cards;
   const { total, soft } = handTotals(cards);
   const isPair = cards.length === 2 && cardValue(cards[0]) === cardValue(cards[1]);
 
-  if (isPair && canSplit(hand) && shouldSplit(cardValue(cards[0]), up, true)) {
+  if (isPair && canSplit(hand)) {
     return { section: "pairs", row: cardValue(cards[0]), up };
   }
   const canSur = cards.length === 2 && !hand.fromSplit && state.hands.length === 1;
@@ -267,6 +294,7 @@ const el = {
   btnCloseSettings: document.getElementById("btn-close-settings"),
   toggleTotals: document.getElementById("toggle-totals"),
   toggleFeedback: document.getElementById("toggle-feedback"),
+  selectMode: document.getElementById("select-mode"),
   rangeSpeed: document.getElementById("range-speed"),
   speedValue: document.getElementById("speed-value"),
   rangeVolume: document.getElementById("range-volume"),
@@ -441,6 +469,73 @@ function ensureShoe() {
   }
 }
 
+/* ---------- Practice-mode dealing ---------- */
+
+function makeCardOfValue(v) {
+  let rank;
+  if (v === 11) rank = "A";
+  else if (v === 10) rank = ["10", "J", "Q", "K"][Math.floor(Math.random() * 4)];
+  else rank = String(v);
+  return { rank, suit: SUITS[Math.floor(Math.random() * 4)], id: ++cardSeq };
+}
+
+const PRACTICE_UPS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+
+/* Pick the chart cell the next hand should be built from (or null = random deal) */
+function pickPracticeCell() {
+  const mode = state.settings.practiceMode;
+  if (mode === "random") return null;
+
+  if (mode === "custom") {
+    const cells = getDrillCells();
+    if (!cells.length) return null; // nothing marked in the chart — fall back to random
+    return cells[Math.floor(Math.random() * cells.length)];
+  }
+
+  const up = PRACTICE_UPS[Math.floor(Math.random() * PRACTICE_UPS.length)];
+  if (mode === "soft") {
+    return { section: "soft", row: 13 + Math.floor(Math.random() * 8), up }; // A,2 .. A,9
+  }
+  if (mode === "hard") {
+    return { section: "hard", row: 8 + Math.floor(Math.random() * 10), up }; // 8 .. 17
+  }
+  const pairValues = [11, 10, 9, 8, 7, 6, 5, 4, 3, 2];
+  return { section: "pairs", row: pairValues[Math.floor(Math.random() * pairValues.length)], up };
+}
+
+/* Build the four starting cards for a chart cell (order: p1, d1, p2, d2) */
+function riggedCards(cell) {
+  let v1, v2;
+  if (cell.section === "soft") {
+    v1 = 11;
+    v2 = cell.row - 11;
+  } else if (cell.section === "pairs") {
+    v1 = v2 = cell.row;
+  } else {
+    // hard & surrender rows: two non-ace, non-pair cards adding up to the total
+    const t = cell.row;
+    const lo = Math.max(2, t - 10);
+    const hi = Math.min(10, t - 2);
+    do {
+      v1 = lo + Math.floor(Math.random() * (hi - lo + 1));
+      v2 = t - v1;
+    } while (v1 === v2);
+  }
+
+  const p1 = makeCardOfValue(v1);
+  const d1 = makeCardOfValue(cell.up);
+  const p2 = makeCardOfValue(v2);
+
+  // Hole card: anything that doesn't give the dealer blackjack
+  let holeValue;
+  do {
+    holeValue = PRACTICE_UPS[Math.floor(Math.random() * PRACTICE_UPS.length)];
+  } while ((cell.up === 11 && holeValue === 10) || (cell.up === 10 && holeValue === 11));
+  const d2 = makeCardOfValue(holeValue);
+
+  return { p1, d1, p2, d2 };
+}
+
 function deal() {
   if (state.phase !== "betting" && state.phase !== "ended") return;
   ensureShoe();
@@ -451,10 +546,16 @@ function deal() {
   state.holeFlipDone = false;
 
   // Deal order like at a real table: player, dealer, player, dealer
-  const p1 = drawCard();
-  const d1 = drawCard();
-  const p2 = drawCard();
-  const d2 = drawCard();
+  let p1, d1, p2, d2;
+  const practiceCell = pickPracticeCell();
+  if (practiceCell) {
+    ({ p1, d1, p2, d2 } = riggedCards(practiceCell));
+  } else {
+    p1 = drawCard();
+    d1 = drawCard();
+    p2 = drawCard();
+    d2 = drawCard();
+  }
 
   state.dealerHand = [d1, d2];
   state.dealerHoleHidden = true;
@@ -673,6 +774,7 @@ function finishRound() {
     state.balance = SETTINGS.startBalance;
   }
 
+  saveBalance();
   render();
 }
 
@@ -686,10 +788,12 @@ function loadSettings() {
       if (typeof saved.dealSpeed === "number") state.settings.dealSpeed = saved.dealSpeed;
       if (typeof saved.volume === "number") state.settings.volume = saved.volume;
       if (typeof saved.feedback === "boolean") state.settings.feedback = saved.feedback;
+      if (typeof saved.practiceMode === "string") state.settings.practiceMode = saved.practiceMode;
     }
   } catch { /* ignore corrupted storage */ }
   el.toggleTotals.checked = state.settings.showTotals;
   el.toggleFeedback.checked = state.settings.feedback;
+  el.selectMode.value = state.settings.practiceMode;
   el.rangeSpeed.value = state.settings.dealSpeed;
   el.speedValue.textContent = `${state.settings.dealSpeed}x`;
   el.rangeVolume.value = Math.round(state.settings.volume * 100);
@@ -726,6 +830,11 @@ el.toggleFeedback.addEventListener("change", () => {
   saveSettings();
 });
 
+el.selectMode.addEventListener("change", () => {
+  state.settings.practiceMode = el.selectMode.value;
+  saveSettings();
+});
+
 el.rangeSpeed.addEventListener("input", () => {
   state.settings.dealSpeed = Number(el.rangeSpeed.value);
   el.speedValue.textContent = `${state.settings.dealSpeed}x`;
@@ -749,12 +858,21 @@ el.balanceStat.addEventListener("click", () => {
   if (state.phase !== "betting" && state.phase !== "ended") return;
   state.balance = SETTINGS.startBalance;
   setMessage(`Balance reset to $${SETTINGS.startBalance}`);
+  saveBalance();
   render();
 });
 el.accuracyStat.addEventListener("click", () => {
+  const { correct, total } = state.stats;
+  if (total === 0) return;
+  const sure = confirm(
+    `Reset all strategy stats? This permanently deletes ${total} recorded decisions (${correct} correct).`
+  );
+  if (!sure) return;
   state.stats = { correct: 0, total: 0, streak: 0 };
-  saveStats();
+  state.comboStats = new Map();
+  apiPost("/api/reset-stats");
   renderStats();
+  refreshAccOverlay();
 });
 el.btnHit.addEventListener("click", hit);
 el.btnStand.addEventListener("click", stand);
@@ -800,8 +918,8 @@ document.addEventListener("pointerdown", unlockAudio);
 document.addEventListener("keydown", unlockAudio);
 
 loadSettings();
-loadStats();
 initAudio();
+loadServerState();
 state.shoe = buildShoe();
 render();
 setMessage("Press Space to deal");
