@@ -21,7 +21,7 @@
         <span class="stat-label">Balance</span>
         <span class="stat-value" id="balance">100</span>
       </button>
-      <button class="stat stat-click" id="accuracy-stat" title="Correct decisions — click to reset stats">
+      <button class="stat stat-click" id="accuracy-stat" title="Session accuracy — click to reset (all-time history stays in the chart)">
         <span class="stat-label">Accuracy</span>
         <span class="stat-value" id="accuracy">—</span>
       </button>
@@ -102,7 +102,10 @@
   <!-- Strategy chart drawer -->
   <aside class="chart-drawer" id="chart-drawer">
     <div class="chart-header">
-      <h2>Basic Strategy</h2>
+      <div class="chart-title">
+        <h2>Basic Strategy</h2>
+        <div class="chart-alltime" id="chart-alltime"></div>
+      </div>
       <div class="chart-tools">
         <span class="chart-hint" id="chart-hint">Click cells to build a custom drill</span>
         <div class="weak-picker">

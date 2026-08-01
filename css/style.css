@@ -560,6 +560,17 @@ body {
 
 .chart-header h2 { font-size: 24px; font-weight: 800; }
 
+.chart-title { display: flex; align-items: baseline; gap: 20px; }
+
+.chart-alltime {
+  font-size: 15px;
+  color: var(--text-dim);
+}
+
+.chart-alltime b { color: var(--gold-bright); font-weight: 800; }
+.chart-alltime .ok  { color: #7fe8a8; font-weight: 700; }
+.chart-alltime .bad { color: #ff9a9a; font-weight: 700; }
+
 .chart-header .btn-clear { font-size: 24px; }
 
 .chart-tools { display: flex; align-items: center; gap: 14px; }

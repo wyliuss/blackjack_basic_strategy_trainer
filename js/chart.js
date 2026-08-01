@@ -192,6 +192,23 @@ function refreshAccOverlay() {
   if (accOverlayOn) applyAccOverlay();
 }
 
+/* All-time summary in the chart header (full database history) */
+function updateChartSummary() {
+  const { correct, total } = state.allTime;
+  const elSummary = document.getElementById("chart-alltime");
+  if (total === 0) {
+    elSummary.textContent = "All time: no decisions yet";
+    return;
+  }
+  const wrong = total - correct;
+  const pct = Math.round((correct / total) * 100);
+  elSummary.innerHTML =
+    `All time: <b>${total}</b> decisions · ` +
+    `<span class="ok">${correct} correct</span> · ` +
+    `<span class="bad">${wrong} wrong</span> · ` +
+    `<b>${pct}%</b>`;
+}
+
 /* Highlight (blink) the cell for the hand currently on the table */
 function updateChartHighlight(cell) {
   document.querySelectorAll(".chart-cell.blink").forEach(c => c.classList.remove("blink"));

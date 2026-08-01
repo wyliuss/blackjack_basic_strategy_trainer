@@ -38,10 +38,14 @@ const state = {
     feedback: true,
     practiceMode: "random", // random | soft | hard | pairs | custom
   },
-  stats: {
+  stats: {           // current session (topbar, resettable)
     correct: 0,
     total: 0,
     streak: 0,
+  },
+  allTime: {         // full database history (shown in the chart)
+    correct: 0,
+    total: 0,
   },
   comboStats: new Map(), // "section|row|up" -> { correct, total }
 };
@@ -63,13 +67,14 @@ async function loadServerState() {
     const res = await fetch("/api/state");
     const data = await res.json();
     state.balance = data.balance;
-    state.stats.correct = data.stats.correct;
-    state.stats.total = data.stats.total;
-    state.stats.streak = data.stats.streak;
+    state.allTime.correct = data.stats.correct;
+    state.allTime.total = data.stats.total;
+    state.stats.streak = data.stats.streak; // streak carries over between sessions
     state.comboStats = new Map(
       data.combos.map(c => [`${c.section}|${c.row}|${c.up}`, { correct: c.correct, total: c.total }])
     );
     renderStats();
+    updateChartSummary();
     render();
   } catch { /* server API unavailable — play without persistence */ }
 }
@@ -99,8 +104,10 @@ function onPlayerAction(action, hand, dealerUpCard) {
   const correct = action === optimal;
 
   state.stats.total++;
+  state.allTime.total++;
   if (correct) {
     state.stats.correct++;
+    state.allTime.correct++;
     state.stats.streak++;
   } else {
     state.stats.streak = 0;
@@ -117,6 +124,7 @@ function onPlayerAction(action, hand, dealerUpCard) {
 
   renderStats();
   refreshAccOverlay();
+  updateChartSummary();
   if (state.settings.feedback) showFeedback(correct, action, optimal);
 }
 
@@ -135,7 +143,8 @@ function showFeedback(correct, action, optimal) {
 function renderStats() {
   const { correct, total, streak } = state.stats;
   el.accuracy.textContent = total === 0 ? "—" : `${Math.round((correct / total) * 100)}%`;
-  el.accuracyStat.title = `${correct}/${total} correct decisions — click to reset stats`;
+  el.accuracyStat.title =
+    `Session: ${correct}/${total} correct — click to reset (all-time history stays in the chart)`;
   el.streak.textContent = streak;
 }
 
@@ -862,17 +871,10 @@ el.balanceStat.addEventListener("click", () => {
   render();
 });
 el.accuracyStat.addEventListener("click", () => {
-  const { correct, total } = state.stats;
-  if (total === 0) return;
-  const sure = confirm(
-    `Reset all strategy stats? This permanently deletes ${total} recorded decisions (${correct} correct).`
-  );
-  if (!sure) return;
-  state.stats = { correct: 0, total: 0, streak: 0 };
-  state.comboStats = new Map();
-  apiPost("/api/reset-stats");
+  // Resets only the running session counter — database history is untouched
+  state.stats.correct = 0;
+  state.stats.total = 0;
   renderStats();
-  refreshAccOverlay();
 });
 el.btnHit.addEventListener("click", hit);
 el.btnStand.addEventListener("click", stand);
@@ -922,4 +924,5 @@ initAudio();
 loadServerState();
 state.shoe = buildShoe();
 render();
+updateChartSummary();
 setMessage("Press Space to deal");
