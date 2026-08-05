@@ -29,12 +29,13 @@
         <span class="stat-label">Streak</span>
         <span class="stat-value" id="streak">0</span>
       </div>
-      <div class="stat">
+      <div class="stat" id="shoe-stat">
         <span class="stat-label">Cards left</span>
         <span class="stat-value" id="shoe-count">312</span>
       </div>
-      <button class="btn-settings" id="btn-chart" title="Strategy chart (C)">🃏</button>
-      <button class="btn-settings" id="btn-settings" title="Settings">⚙</button>
+      <button class="btn-settings" id="btn-mistakes" title="Mistake log (M)" aria-label="Mistake log">⚠</button>
+      <button class="btn-settings" id="btn-chart" title="Strategy chart (C)" aria-label="Strategy chart">🃏</button>
+      <button class="btn-settings" id="btn-settings" title="Settings" aria-label="Settings">⚙</button>
     </div>
   </header>
 
@@ -94,13 +95,12 @@
       <button class="btn btn-action btn-stand" id="btn-stand">Stand <kbd>←</kbd></button>
       <button class="btn btn-action btn-double" id="btn-double">Double <kbd>→</kbd></button>
       <button class="btn btn-action btn-split" id="btn-split">Split <kbd>↓</kbd></button>
-      <button class="btn btn-action btn-surrender" id="btn-surrender">Surrender <kbd>R</kbd></button>
     </div>
 
   </footer>
 
   <!-- Strategy chart drawer -->
-  <aside class="chart-drawer" id="chart-drawer">
+  <aside class="chart-drawer" id="chart-drawer" role="dialog" aria-modal="true" aria-label="Basic strategy chart">
     <div class="chart-header">
       <div class="chart-title">
         <h2>Basic Strategy</h2>
@@ -110,24 +110,37 @@
         <span class="chart-hint" id="chart-hint">Click cells to build a custom drill</span>
         <div class="weak-picker">
           <span>below</span>
-          <input type="number" id="weak-threshold" min="1" max="100" value="80" />
+          <input type="number" id="weak-threshold" min="1" max="100" value="80" aria-label="Accuracy threshold in percent" />
           <span>%</span>
           <button class="btn btn-secondary btn-small" id="btn-select-weak">Select weak cells</button>
         </div>
         <button class="btn btn-secondary btn-small" id="btn-clear-drill">Clear drill</button>
         <button class="btn btn-secondary btn-small" id="btn-acc-overlay">My accuracy</button>
-        <button class="btn-clear" id="btn-close-chart" title="Close (C)">✕</button>
+        <button class="btn-clear" id="btn-close-chart" title="Close (C)" aria-label="Close strategy chart">✕</button>
       </div>
     </div>
     <div class="chart-content" id="chart-content"></div>
   </aside>
 
+  <!-- Mistake log -->
+  <div class="modal-backdrop" id="mistakes-backdrop" hidden>
+    <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="mistakes-title">
+      <div class="modal-header">
+        <h2 id="mistakes-title">Last mistakes</h2>
+        <button class="btn-clear modal-close" id="btn-close-mistakes" title="Close" aria-label="Close mistake log">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="mistake-list" id="mistake-list"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- Settings modal -->
   <div class="modal-backdrop" id="settings-backdrop" hidden>
-    <div class="modal">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
       <div class="modal-header">
-        <h2>Settings</h2>
-        <button class="btn-clear modal-close" id="btn-close-settings" title="Close">✕</button>
+        <h2 id="settings-title">Settings</h2>
+        <button class="btn-clear modal-close" id="btn-close-settings" title="Close" aria-label="Close settings">✕</button>
       </div>
       <div class="modal-body">
         <div class="setting-row">
@@ -169,7 +182,7 @@
             <span class="setting-desc">How fast cards fly out of the shoe</span>
           </div>
           <div class="range-control">
-            <input type="range" id="range-speed" min="0.5" max="2.5" step="0.25" value="1" />
+            <input type="range" id="range-speed" min="0.5" max="2.5" step="0.25" value="1" aria-label="Deal speed" />
             <span class="range-value" id="speed-value">1x</span>
           </div>
         </div>
@@ -179,17 +192,21 @@
             <span class="setting-desc">Card and win sound effects</span>
           </div>
           <div class="range-control">
-            <input type="range" id="range-volume" min="0" max="100" step="5" value="100" />
+            <input type="range" id="range-volume" min="0" max="100" step="5" value="100" aria-label="Sound volume" />
             <span class="range-value" id="volume-value">100%</span>
           </div>
+        </div>
+        <div class="setting-row">
+          <div class="setting-text">
+            <span class="setting-title">All-time history</span>
+            <span class="setting-desc">Deletes every recorded decision, the chart heat map and the mistake log</span>
+          </div>
+          <button class="btn btn-danger btn-small" id="btn-reset-history">Reset history</button>
         </div>
       </div>
     </div>
   </div>
 
-  <script src="js/strategy.js"></script>
-  <script src="js/odds.js"></script>
-  <script src="js/chart.js"></script>
-  <script src="js/game.js"></script>
+  <script type="module" src="js/game.js"></script>
 </body>
 </html>

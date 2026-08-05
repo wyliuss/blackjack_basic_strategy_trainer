@@ -1,17 +1,21 @@
-"use strict";
-
 /* =========================================================
    Strategy chart drawer — the tables are generated straight
    from the functions in strategy.js, so the chart always
    matches what the trainer grades against.
    ========================================================= */
 
+import { state } from "./state.js";
+import { el } from "./dom.js";
+import { saveSettings } from "./settings.js";
+import { hardAction, softAction, shouldSplit } from "./strategy.js";
+
 const CHART_UPCARDS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 const CHART_UP_LABELS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "A"];
+const CHART_SECTIONS = ["hard", "soft", "pairs"];
 
 const CHART_CELL_CLASS = {
   H: "c-h", S: "c-s", D: "c-d", Ds: "c-ds",
-  Y: "c-y", N: "c-n", SUR: "c-sur", "": "c-empty",
+  Y: "c-y", N: "c-n", "": "c-empty",
 };
 
 function chartMakeTable(section, rows) {
@@ -56,20 +60,22 @@ function chartSection(title, table) {
 }
 
 function buildChart(container) {
+  // Hard 8 is the bottom row: every smaller hard total plays the same way
   const hardRows = [];
   for (let t = 17; t >= 8; t--) {
     hardRows.push({
       key: t,
-      label: t === 17 ? "17+" : String(t),
+      label: t === 17 ? "17+" : t === 8 ? "≤8" : String(t),
       cells: CHART_UPCARDS.map(up => hardAction(t, up)),
     });
   }
 
+  // Soft 12 is A,A that can no longer be split
   const softRows = [];
-  for (let t = 20; t >= 13; t--) {
+  for (let t = 20; t >= 12; t--) {
     softRows.push({
       key: t,
-      label: `A,${t - 11}`,
+      label: t === 12 ? "A,A" : `A,${t - 11}`,
       cells: CHART_UPCARDS.map(up => softAction(t, up)),
     });
   }
@@ -84,16 +90,9 @@ function buildChart(container) {
     });
   }
 
-  const surRows = [16, 15].map(t => ({
-    key: t,
-    label: String(t),
-    cells: CHART_UPCARDS.map(up => (shouldSurrender(t, up) ? "SUR" : "")),
-  }));
-
   container.appendChild(chartSection("Hard totals", chartMakeTable("hard", hardRows)));
   container.appendChild(chartSection("Soft totals", chartMakeTable("soft", softRows)));
   container.appendChild(chartSection("Pair splitting", chartMakeTable("pairs", pairRows)));
-  container.appendChild(chartSection("Surrender", chartMakeTable("surrender", surRows)));
 
   const legend = document.createElement("div");
   legend.className = "chart-legend";
@@ -103,8 +102,7 @@ function buildChart(container) {
     <span><i class="chart-cell c-d">D</i> Double, else hit</span>
     <span><i class="chart-cell c-ds">Ds</i> Double, else stand</span>
     <span><i class="chart-cell c-y">Y</i> Split</span>
-    <span><i class="chart-cell c-n">N</i> Don't split</span>
-    <span><i class="chart-cell c-sur">SUR</i> Surrender</span>`;
+    <span><i class="chart-cell c-n">N</i> Don't split</span>`;
   container.appendChild(legend);
 }
 
@@ -112,14 +110,15 @@ function buildChart(container) {
 
 let drillCells = [];
 try {
-  drillCells = JSON.parse(localStorage.getItem("bj-drill")) || [];
+  const saved = JSON.parse(localStorage.getItem("bj-drill")) || [];
+  drillCells = saved.filter(c => CHART_SECTIONS.includes(c.section));
 } catch { drillCells = []; }
 
 function drillKey(c) {
   return `${c.section}|${c.row}|${c.up}`;
 }
 
-function getDrillCells() {
+export function getDrillCells() {
   return drillCells;
 }
 
@@ -129,7 +128,7 @@ function saveDrill() {
 
 function applyDrillClasses() {
   const keys = new Set(drillCells.map(drillKey));
-  document.querySelectorAll(".chart-content .chart-cell").forEach(cell => {
+  el.chartContent.querySelectorAll(".chart-cell").forEach(cell => {
     if (!cell.dataset.section) return;
     cell.classList.toggle("drill", keys.has(drillKey(cell.dataset)));
   });
@@ -154,7 +153,7 @@ function accHeatColor(pct) {
 }
 
 function applyAccOverlay() {
-  document.querySelectorAll(".chart-content .chart-cell").forEach(cell => {
+  el.chartContent.querySelectorAll(".chart-cell").forEach(cell => {
     if (!cell.dataset.section || cell.dataset.code === "") return;
     if (!accOverlayOn) {
       cell.textContent = cell.dataset.code;
@@ -183,26 +182,25 @@ function applyAccOverlay() {
 
 function toggleAccOverlay() {
   accOverlayOn = !accOverlayOn;
-  document.getElementById("btn-acc-overlay").classList.toggle("active", accOverlayOn);
+  el.btnAccOverlay.classList.toggle("active", accOverlayOn);
   applyAccOverlay();
 }
 
 /* Called after every recorded decision so an open overlay stays live */
-function refreshAccOverlay() {
+export function refreshAccOverlay() {
   if (accOverlayOn) applyAccOverlay();
 }
 
 /* All-time summary in the chart header (full database history) */
-function updateChartSummary() {
+export function updateChartSummary() {
   const { correct, total } = state.allTime;
-  const elSummary = document.getElementById("chart-alltime");
   if (total === 0) {
-    elSummary.textContent = "All time: no decisions yet";
+    el.chartAllTime.textContent = "All time: no decisions yet";
     return;
   }
   const wrong = total - correct;
   const pct = Math.round((correct / total) * 100);
-  elSummary.innerHTML =
+  el.chartAllTime.innerHTML =
     `All time: <b>${total}</b> decisions · ` +
     `<span class="ok">${correct} correct</span> · ` +
     `<span class="bad">${wrong} wrong</span> · ` +
@@ -210,10 +208,10 @@ function updateChartSummary() {
 }
 
 /* Highlight (blink) the cell for the hand currently on the table */
-function updateChartHighlight(cell) {
-  document.querySelectorAll(".chart-cell.blink").forEach(c => c.classList.remove("blink"));
+export function updateChartHighlight(cell) {
+  el.chartContent.querySelectorAll(".chart-cell.blink").forEach(c => c.classList.remove("blink"));
   if (!cell) return;
-  const target = document.querySelector(
+  const target = el.chartContent.querySelector(
     `.chart-cell[data-section="${cell.section}"][data-row="${cell.row}"][data-up="${cell.up}"]`
   );
   if (target) target.classList.add("blink");
@@ -221,71 +219,77 @@ function updateChartHighlight(cell) {
 
 /* ---------- Drawer ---------- */
 
-const chartDrawer = document.getElementById("chart-drawer");
-
-function toggleChart() {
-  chartDrawer.classList.toggle("open");
+export function isChartOpen() {
+  return el.chartDrawer.classList.contains("open");
 }
 
-document.getElementById("btn-chart").addEventListener("click", toggleChart);
-document.getElementById("btn-close-chart").addEventListener("click", toggleChart);
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && chartDrawer.classList.contains("open")) toggleChart();
-});
+export function toggleChart() {
+  el.chartDrawer.classList.toggle("open");
+}
 
-document.getElementById("btn-acc-overlay").addEventListener("click", toggleAccOverlay);
-document.getElementById("btn-clear-drill").addEventListener("click", () => {
-  drillCells = [];
-  saveDrill();
+export function closeChart() {
+  el.chartDrawer.classList.remove("open");
+}
+
+/* ---------- Wiring ---------- */
+
+export function initChart() {
+  buildChart(el.chartContent);
   applyDrillClasses();
-  document.getElementById("chart-hint").textContent = "Click cells to build a custom drill";
-});
 
-/* Select every played cell whose accuracy is below the chosen threshold */
-document.getElementById("btn-select-weak").addEventListener("click", () => {
-  const input = document.getElementById("weak-threshold");
-  const threshold = Math.min(100, Math.max(1, Number(input.value) || 80));
-  input.value = threshold;
+  el.btnChart.addEventListener("click", toggleChart);
+  el.btnCloseChart.addEventListener("click", closeChart);
+  el.btnAccOverlay.addEventListener("click", toggleAccOverlay);
 
-  // Weak = played below the threshold, plus everything not played yet
-  drillCells = [];
-  let weak = 0;
-  let unplayed = 0;
-  document.querySelectorAll(".chart-content .chart-cell").forEach(cell => {
-    if (!cell.dataset.section || cell.dataset.code === "") return;
-    const stats = state.comboStats.get(`${cell.dataset.section}|${cell.dataset.row}|${cell.dataset.up}`);
-    if (stats && stats.total) {
-      if ((stats.correct / stats.total) * 100 >= threshold) return;
-      weak++;
-    } else {
-      unplayed++;
-    }
-    drillCells.push({
-      section: cell.dataset.section,
-      row: Number(cell.dataset.row),
-      up: Number(cell.dataset.up),
-    });
+  el.btnClearDrill.addEventListener("click", () => {
+    drillCells = [];
+    saveDrill();
+    applyDrillClasses();
+    el.chartHint.textContent = "Click cells to build a custom drill";
   });
-  saveDrill();
-  applyDrillClasses();
 
-  const hint = document.getElementById("chart-hint");
-  if (drillCells.length === 0) {
-    hint.textContent = `Everything played at ${threshold}%+ — nothing selected`;
-  } else {
-    // Switch to custom mode so the next deals come from these cells
-    state.settings.practiceMode = "custom";
-    el.selectMode.value = "custom";
-    saveSettings();
-    hint.textContent = `${drillCells.length} cells selected (${weak} weak, ${unplayed} unplayed) — Custom mode on`;
-  }
-});
+  /* Select every played cell whose accuracy is below the chosen threshold */
+  el.btnSelectWeak.addEventListener("click", () => {
+    const threshold = Math.min(100, Math.max(1, Number(el.weakThreshold.value) || 80));
+    el.weakThreshold.value = threshold;
 
-document.getElementById("chart-content").addEventListener("click", (e) => {
-  const cell = e.target.closest(".chart-cell");
-  if (!cell || !cell.dataset.section || cell.dataset.code === "") return;
-  toggleDrillCell(cell.dataset);
-});
+    // Weak = played below the threshold, plus everything not played yet
+    drillCells = [];
+    let weak = 0;
+    let unplayed = 0;
+    el.chartContent.querySelectorAll(".chart-cell").forEach(cell => {
+      if (!cell.dataset.section || cell.dataset.code === "") return;
+      const stats = state.comboStats.get(`${cell.dataset.section}|${cell.dataset.row}|${cell.dataset.up}`);
+      if (stats && stats.total) {
+        if ((stats.correct / stats.total) * 100 >= threshold) return;
+        weak++;
+      } else {
+        unplayed++;
+      }
+      drillCells.push({
+        section: cell.dataset.section,
+        row: Number(cell.dataset.row),
+        up: Number(cell.dataset.up),
+      });
+    });
+    saveDrill();
+    applyDrillClasses();
 
-buildChart(document.getElementById("chart-content"));
-applyDrillClasses();
+    if (drillCells.length === 0) {
+      el.chartHint.textContent = `Everything played at ${threshold}%+ — nothing selected`;
+    } else {
+      // Switch to custom mode so the next deals come from these cells
+      state.settings.practiceMode = "custom";
+      el.selectMode.value = "custom";
+      saveSettings();
+      el.chartHint.textContent =
+        `${drillCells.length} cells selected (${weak} weak, ${unplayed} unplayed) — Custom mode on`;
+    }
+  });
+
+  el.chartContent.addEventListener("click", (e) => {
+    const cell = e.target.closest(".chart-cell");
+    if (!cell || !cell.dataset.section || cell.dataset.code === "") return;
+    toggleDrillCell(cell.dataset);
+  });
+}

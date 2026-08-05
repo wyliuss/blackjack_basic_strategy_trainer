@@ -1,5 +1,3 @@
-"use strict";
-
 /* =========================================================
    Live win/push/lose probabilities.
 
@@ -12,6 +10,9 @@
      strategy (hit/stand/double from strategy.js). Splitting
      is not modelled — a pair hand is evaluated as played.
    ========================================================= */
+
+import { cardValue, handTotals } from "./cards.js";
+import { hardAction, softAction } from "./strategy.js";
 
 const ODDS_RANKS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
@@ -127,9 +128,9 @@ function combineOdds(playerDist, dealerDist) {
  * @param {boolean} holeHidden - dealer's hole card still face down
  * @param {Object} opts - { done, canDouble }
  */
-function handOdds(cards, dealerCards, holeHidden, opts) {
-  const up = bsCardValue(dealerCards[0]);
-  const { total, soft } = bsHandTotals(cards);
+export function handOdds(cards, dealerCards, holeHidden, opts) {
+  const up = cardValue(dealerCards[0]);
+  const { total, soft } = handTotals(cards);
 
   let playerDist;
   if (total > 21) playerDist = { bust: 1 };
@@ -140,7 +141,7 @@ function handOdds(cards, dealerCards, holeHidden, opts) {
   if (holeHidden) {
     dealerDist = dealerDistFromUp(up);
   } else {
-    const d = bsHandTotals(dealerCards);
+    const d = handTotals(dealerCards);
     dealerDist = d.total > 21 ? { bust: 1 } : dealerPlayDist(d.total, d.soft);
   }
 
